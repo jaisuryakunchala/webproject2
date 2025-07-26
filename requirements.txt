@@ -1,0 +1,111 @@
+# routes/startups.py
+
+from flask import Blueprint, render_template, request, redirect,session,flash
+from db import mysql
+
+startups_bp = Blueprint('startups', __name__)
+
+@startups_bp.route('/register', methods=['GET', 'POST'])
+def register_startup():
+    if request.method == 'POST':
+        name = request.form['name']
+        domain = request.form['domain']
+        sub_domain = request.form['sub_domain']
+        city = request.form['city']
+        size = request.form['size']
+        email = request.form['email']
+        password = request.form['password']
+
+        cur = mysql.connection.cursor()
+        cur.execute("""
+            INSERT INTO startups (name, domain, sub_domain, city, size, email, password)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """, (name, domain, sub_domain, city, size, email, password))
+        mysql.connection.commit()
+        cur.close()
+
+        return " Startup registered successfully!"
+    
+    return render_template('startups/startup_register.html')
+
+
+@startups_bp.route('/login', methods=['GET', 'POST'])
+def login_startup():
+    if request.method == 'POST':
+        email = request.form['email']
+        password = request.form['password']
+
+        cur = mysql.connection.cursor(MySQLdb.cursors.DictCursor)  # ✅ DictCursor!
+        cur.execute("SELECT * FROM startups WHERE email=%s AND password=%s", (email, password))
+        startup = cur.fetchone()
+        cur.close()
+
+        if startup:
+            session['startup_id'] = startup['id']  #  Now this will work!
+            flash(" Login successful!")
+            return redirect('/startups/dashboard')
+        else:
+            flash("❌ Invalid credentials")
+            return render_template('startups/login.html')
+
+    return render_template('startups/login.html')
+
+
+
+@startups_bp.route('/dashboard')
+def dashboard():
+    # Get the startup ID from the session
+    startup_id = session.get('startup_id')
+
+    if not startup_id:
+        return redirect('/startups/login')  # Redirect to login if not logged in
+
+    # Fetch the startup details from the database
+    cur = mysql.connection.cursor()
+    cur.execute("SELECT * FROM startups WHERE id = %s", (startup_id,))
+    startup = cur.fetchone()
+
+    # Fetch the projects for the startup
+    cur.execute("SELECT * FROM projects WHERE startup_id = %s", (startup_id,))
+    projects = cur.fetchall()
+    cur.close()
+
+    if startup:
+        return render_template('startups/dashboard.html', startup=startup, projects=projects)
+    else:
+        flash("❌ Startup not found!")
+        return redirect('/startups/login')
+
+
+@startups_bp.route('/add_project', methods=['GET', 'POST'])
+def add_project():
+    # 🔐 Check if the startup is logged in
+    startup_id = session.get('startup_id')
+    if not startup_id:
+        flash("⚠️ Please log in first.")
+        return redirect('/startups/login')
+
+    if request.method == 'POST':
+        name = request.form.get('name')
+        description = request.form.get('description')
+        domain = request.form.get('domain')
+        investment_required = request.form.get('investment_required')
+        status = request.form.get('status', 'open')  # Default to 'open' if not provided
+
+        try:
+            cur = mysql.connection.cursor()
+            cur.execute("""
+                INSERT INTO projects (startup_id, name, description, domain, investment_required, status)
+                VALUES (%s, %s, %s, %s, %s, %s)
+            """, (startup_id, name, description, domain, investment_required, status))
+            mysql.connection.commit()
+            cur.close()
+
+            flash("✅ Project added successfully!")
+            return redirect('/startups/dashboard')
+        except Exception as e:
+            flash(f"❌ Error while adding project: {str(e)}")
+            return render_template('projects/project.html')
+
+    return render_template('projects/project.html')
+
